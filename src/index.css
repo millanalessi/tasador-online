@@ -1,0 +1,59 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color-scheme: light;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  background-color: #F0EBE3;
+  color: #1F3C53;
+  min-height: 100%;
+}
+
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+input[type='number']::-webkit-outer-spin-button,
+input[type='number']::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type='number'] {
+  -moz-appearance: textfield;
+}
+
+@layer components {
+  .field-input {
+    @apply w-full rounded-md border border-petroleo/15 bg-white px-3 py-2 text-sm text-petroleo placeholder-petroleo/30 focus:border-terracota focus:outline-none focus:ring-1 focus:ring-terracota;
+  }
+  .field-input-sm {
+    @apply w-full rounded border border-petroleo/15 bg-white px-2 py-1 text-xs text-petroleo focus:border-terracota focus:outline-none focus:ring-1 focus:ring-terracota;
+  }
+  .field-label {
+    @apply text-xs font-semibold uppercase tracking-wide text-petroleo/70;
+  }
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-md bg-terracota px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-terracota/90 focus:outline-none focus:ring-2 focus:ring-terracota focus:ring-offset-2 disabled:opacity-50;
+  }
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-md border border-petroleo/20 bg-white px-4 py-2 text-sm font-semibold text-petroleo transition hover:bg-petroleo/5 focus:outline-none focus:ring-2 focus:ring-petroleo/20;
+  }
+  .card {
+    @apply rounded-xl bg-white p-5 shadow-sm ring-1 ring-petroleo/5;
+  }
+  .section-title {
+    @apply text-xl font-bold text-petroleo;
+  }
+  .section-subtitle {
+    @apply text-sm text-petroleo/60;
+  }
+}

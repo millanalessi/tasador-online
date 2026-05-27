@@ -1,0 +1,16 @@
+node_modules
+dist
+dist-ssr
+*.local
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+*.log
+.vercel
+.env*
+!.env.example
+
+# tsc build artifacts (from composite project for vite.config.ts)
+vite.config.js
+vite.config.d.ts
+*.tsbuildinfo
