@@ -1,6 +1,10 @@
 # Tasador Online — Millán & Alessi
 
+**🌐 Producción:** [tasador-online-navy.vercel.app](https://tasador-online-navy.vercel.app)
+
 Web app para tasación de propiedades en CABA. Reemplaza el Excel manual del estudio: el operador carga el inmueble a tasar y un set de comparables, y la app calcula la mediana del mercado, la escala de precios en 6 puntos, la zonificación venta/prueba/no-venta y el precio sugerido con su precio de cierre estimado. Exporta PDF (ejecutivo y completo), Excel (dos hojas) y mensaje WhatsApp para enviar al propietario.
+
+Cada push a `main` despliega automáticamente a producción vía la integración Vercel + GitHub.
 
 ---
 
