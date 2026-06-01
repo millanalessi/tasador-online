@@ -1,7 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Agente, Comparable, FACTOR_SEMI, Property, ZonaTipo } from '../types';
-import { PerfilPrecios, supHomogeneizada, zonaParaTick, zonaParaUsdM2 } from './calculations';
+import { PerfilPrecios, supHomogeneizada, zonaParaTick } from './calculations';
 import { fmtFecha, fmtNum, fmtUSD } from './format';
 
 const COLOR = {
@@ -287,58 +287,6 @@ function drawComparables(doc: jsPDF, ctx: Ctx) {
   });
 }
 
-function drawAnalisis(doc: jsPDF, ctx: Ctx) {
-  doc.addPage();
-  drawHeader(doc, 'Análisis cualitativo');
-  let y = 38;
-  setText(doc, COLOR.petroleo);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(16);
-  doc.text('Análisis comparable por comparable', MARGIN, y);
-  y += 8;
-
-  doc.setFontSize(10);
-  doc.setFont('helvetica', 'normal');
-  setText(doc, COLOR.text);
-
-  const shInm = supHomogeneizada(ctx.inmueble);
-
-  for (const c of ctx.comparables) {
-    if (y > PAGE.h - 40) {
-      doc.addPage();
-      drawHeader(doc, 'Análisis cualitativo');
-      y = 38;
-    }
-    const sh = supHomogeneizada(c);
-    const u = sh > 0 ? (c.precio - (c.cochera ? c.valorCochera ?? 0 : 0)) / sh : 0;
-    const zona = zonaParaUsdM2(u, ctx.perfil.escala, ctx.perfil.cortesEfectivos);
-
-    const supDiff = sh - shInm;
-    const supTxt =
-      Math.abs(supDiff) < 1
-        ? 'similar en superficie'
-        : supDiff > 0
-        ? `${fmtNum(supDiff, 1)} m² mayor`
-        : `${fmtNum(Math.abs(supDiff), 1)} m² menor`;
-    const estTxt =
-      c.estado === ctx.inmueble.estado
-        ? `mismo estado (${c.estado}/10)`
-        : c.estado > ctx.inmueble.estado
-        ? `estado superior (${c.estado}/10 vs ${ctx.inmueble.estado}/10)`
-        : `estado inferior (${c.estado}/10 vs ${ctx.inmueble.estado}/10)`;
-
-    const texto = `#${c.id} · ${c.direccion}. ${supTxt} (${fmtNum(sh, 2)} m² hom.) y ${estTxt}. Precio: ${fmtUSD(c.precio)}, USD/m² ${fmtNum(u, 0)} → zona de ${zona}.`;
-    const lines = doc.splitTextToSize(texto, PAGE.w - 2 * MARGIN);
-    setText(doc, COLOR.terracota);
-    doc.setFont('helvetica', 'bold');
-    doc.text(`#${c.id}`, MARGIN, y);
-    setText(doc, COLOR.text);
-    doc.setFont('helvetica', 'normal');
-    doc.text(lines.map((l: string, i: number) => (i === 0 ? l.replace(`#${c.id} · `, '') : l)), MARGIN + 8, y);
-    y += Math.max(lines.length, 1) * 5 + 3;
-  }
-}
-
 function drawEscalaVisual(doc: jsPDF, ctx: Ctx) {
   doc.addPage();
   drawHeader(doc, 'Escala de precios');
@@ -347,7 +295,7 @@ function drawEscalaVisual(doc: jsPDF, ctx: Ctx) {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(16);
   doc.text('Escala de precios', MARGIN, y);
-  y += 4;
+  y += 5;
   doc.setFontSize(9);
   doc.setFont('helvetica', 'normal');
   setText(doc, COLOR.muted);
@@ -370,7 +318,6 @@ function drawEscalaVisual(doc: jsPDF, ctx: Ctx) {
     setFill(doc, fillC);
     doc.rect(MARGIN + i * cellW, y, cellW, barH, 'F');
 
-    // Border for suggested
     if (i === ctx.precioSugeridoIdx) {
       setDraw(doc, COLOR.terracota);
       doc.setLineWidth(0.7);
@@ -383,7 +330,6 @@ function drawEscalaVisual(doc: jsPDF, ctx: Ctx) {
     doc.text(`${fmtNum(ctx.perfil.escala[i], 0)}`, MARGIN + i * cellW + cellW / 2, y + 9, { align: 'center' });
   }
 
-  // Tick details
   y += barH + 4;
   for (let i = 0; i < N; i++) {
     const x = MARGIN + i * cellW + cellW / 2;
@@ -401,92 +347,203 @@ function drawEscalaVisual(doc: jsPDF, ctx: Ctx) {
     const count = ctx.perfil.intervalos[i]?.count ?? 0;
     doc.text(`${count} ${count === 1 ? 'comp.' : 'comps.'}`, x, y + 12, { align: 'center' });
   }
-  y += 18;
+  y += 20;
 
-  // Legend
+  // Las 3 zonas estratégicas — leyenda con interpretación estratégica
   setText(doc, COLOR.petroleo);
-  doc.setFontSize(10);
   doc.setFont('helvetica', 'bold');
-  doc.text('Leyenda', MARGIN, y);
-  y += 5;
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  const legenda: [string, [number, number, number], string][] = [
-    ['Zona de venta', COLOR.venta, 'Precios bajos, alta probabilidad de cerrar rápido.'],
-    ['Zona de prueba', COLOR.prueba, 'Precios medios, balance entre tiempo y precio.'],
-    ['Zona de no venta', COLOR.noventa, 'Precios altos, propiedad puede quedar publicada.'],
+  doc.setFontSize(12);
+  doc.text('Las 3 zonas estratégicas', MARGIN, y);
+  y += 6;
+
+  const zonas: [string, [number, number, number], string][] = [
+    [
+      'Zona de venta',
+      COLOR.venta,
+      'Rango de precio donde la propiedad tiene mayor probabilidad de generar consultas, visitas y ofertas. Representa el valor más alineado con la evidencia de mercado.',
+    ],
+    [
+      'Zona de prueba',
+      COLOR.prueba,
+      'Rango algo superior al valor de venta probable. Puede utilizarse para defender un precio mayor, siempre que se acuerde un plazo corto de evaluación.',
+    ],
+    [
+      'Zona de no venta (zona de riesgo)',
+      COLOR.noventa,
+      'Rango donde el inmueble queda por encima de la evidencia de mercado. Publicar en esta zona puede provocar pocas consultas, baja cantidad de visitas, sobreexposición en portales, pérdida de frescura comercial, necesidad de futuras bajas de precio y deterioro de la percepción del comprador.',
+    ],
   ];
-  for (const [t, c, d] of legenda) {
-    setFill(doc, c);
-    doc.rect(MARGIN, y - 3, 4, 4, 'F');
+
+  for (const [titulo, color, desc] of zonas) {
+    setFill(doc, color);
+    doc.rect(MARGIN, y - 2, 3, 18, 'F'); // barra de color a la izquierda
     setText(doc, COLOR.petroleo);
     doc.setFont('helvetica', 'bold');
-    doc.text(t, MARGIN + 6, y);
-    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10);
+    doc.text(titulo, MARGIN + 6, y + 2);
     setText(doc, COLOR.text);
-    doc.text(d, MARGIN + 35, y);
-    y += 6;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    const lines = doc.splitTextToSize(desc, PAGE.w - 2 * MARGIN - 8);
+    doc.text(lines, MARGIN + 6, y + 7);
+    y += Math.max(18, lines.length * 4 + 8);
+  }
+
+  y += 4;
+
+  // Estrategia de salida
+  setText(doc, COLOR.petroleo);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.text('El precio de salida es una decisión estratégica', MARGIN, y);
+  y += 5;
+  setText(doc, COLOR.text);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  const intro = doc.splitTextToSize(
+    'No debe definirse solo por el deseo del propietario, sino por la relación entre valor, competencia, demanda y tiempo esperado de venta.',
+    PAGE.w - 2 * MARGIN,
+  );
+  doc.text(intro, MARGIN, y);
+  y += intro.length * 4 + 4;
+
+  setText(doc, COLOR.petroleo);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.text('En resumen', MARGIN, y);
+  y += 5;
+
+  const resumen: [string, [number, number, number], string][] = [
+    [
+      'Zona de venta',
+      COLOR.venta,
+      'maximiza consultas y probabilidades de venta en menor plazo.',
+    ],
+    [
+      'Zona de prueba',
+      COLOR.prueba,
+      'sirve para testear si el mercado lo valida. Requiere revisión obligatoria a los 30 días.',
+    ],
+    [
+      'Zona de no venta',
+      COLOR.noventa,
+      'alto riesgo de baja performance comercial.',
+    ],
+  ];
+
+  doc.setFontSize(9);
+  for (const [zona, color, txt] of resumen) {
+    setFill(doc, color);
+    doc.circle(MARGIN + 1.5, y - 1, 1.2, 'F');
+    setText(doc, COLOR.petroleo);
+    doc.setFont('helvetica', 'bold');
+    const label = `${zona}: `;
+    doc.text(label, MARGIN + 5, y);
+    const w = doc.getTextWidth(label); // medido con la fuente bold que se acaba de usar
+    setText(doc, COLOR.text);
+    doc.setFont('helvetica', 'normal');
+    const lines = doc.splitTextToSize(txt, PAGE.w - 2 * MARGIN - 5 - w);
+    doc.text(lines, MARGIN + 5 + w, y);
+    y += Math.max(lines.length * 4, 4) + 2;
   }
 }
 
 function drawRecomendaciones(doc: jsPDF, ctx: Ctx) {
   doc.addPage();
-  drawHeader(doc, 'Recomendaciones');
+  drawHeader(doc, 'Recomendaciones para el propietario');
   let y = 38;
   setText(doc, COLOR.petroleo);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(16);
-  doc.text('Recomendaciones de marketing y negociación', MARGIN, y);
-  y += 10;
+  doc.text('Recomendaciones para el propietario', MARGIN, y);
+  y += 9;
 
-  const recs: string[] = [];
-  if (ctx.inmueble.estado >= 8) {
-    recs.push('Estado destacado (8+): comunicar "reciclado, listo para mudarse" como diferencial principal en el aviso.');
-  } else if (ctx.inmueble.estado <= 5) {
-    recs.push('Estado a mejorar: considerar refresh de pintura y limpieza profunda antes de fotografiar; impacta el USD/m² de publicación.');
-  }
-  if (ctx.inmueble.ubicacion === 'Fte') {
-    recs.push('Ubicación al frente: destacar luminosidad, vista y ventilación cruzada en el copy y en las fotos.');
-  } else if (ctx.inmueble.ubicacion === 'Int') {
-    recs.push('Ubicación interna: priorizar fotos amplias con luz natural y mencionar la tranquilidad / ausencia de ruido de calle.');
-  }
-  if (ctx.inmueble.cochera) recs.push('Cochera: argumento de valor — destacar en aviso por encima del precio total.');
-  if ((ctx.inmueble.expensasARS ?? 0) > 0 && (ctx.inmueble.expensasARS ?? 0) < 80000) {
-    recs.push('Expensas competitivas: incluir el monto en el aviso, mejora el ratio cuota/expensas.');
-  }
-  if (ctx.zonaSug === 'venta') {
-    recs.push('Estrategia agresiva: precio en zona de venta, esperá cierre en menos de 60 días si el set comparable está activo.');
-  } else if (ctx.zonaSug === 'prueba') {
-    recs.push('Estrategia balanceada: dar 45–60 días al precio publicado, evaluar bajada táctica si no hay visitas calificadas.');
-  } else {
-    recs.push('Estrategia ambiciosa: requiere paciencia y filtrar consultas no calificadas. Tener un plan B de baja de precio a los 60 días.');
-  }
-  recs.push(`Brecha de negociación trabajada: ${Math.round(ctx.brecha * 100)}%. Cierre objetivo: ${fmtUSD(ctx.cierre)}.`);
-
+  // Estrategia recomendada
+  drawSubseccion(doc, 'Estrategia recomendada', y);
+  y += 6;
   setText(doc, COLOR.text);
-  doc.setFontSize(10);
   doc.setFont('helvetica', 'normal');
-  for (const r of recs) {
+  doc.setFontSize(10);
+  const estrategia = [
+    'El primer mes de publicación es fundamental. Una propiedad correctamente posicionada suele recibir la mayor atención al inicio: en esa ventana llegan las consultas y visitas más calificadas.',
+    'Estrategia balanceada: testear el precio publicado durante 30 a 45 días. Si en ese plazo no hay visitas calificadas o el ritmo de consultas baja, evaluar una bajada táctica de precio antes de que la propiedad pierda frescura comercial en los portales.',
+  ];
+  for (const p of estrategia) {
+    const lines = doc.splitTextToSize(p, PAGE.w - 2 * MARGIN);
+    doc.text(lines, MARGIN, y);
+    y += lines.length * 4.5 + 2;
+  }
+  y += 4;
+
+  // Preparación fotográfica
+  drawSubseccion(doc, 'Preparación para el relevamiento fotográfico', y);
+  y += 6;
+  const tipsFotos = [
+    'Limpieza profunda en todos los ambientes.',
+    'Despersonalizar: guardar fotos familiares, productos del baño y papelería personal.',
+    'Camas hechas, ropa de cama prolija y almohadones acomodados.',
+    'Mesadas despejadas en cocina y baños; dejar solo objetos decorativos.',
+    'Cortinas y persianas totalmente abiertas para maximizar la luz natural.',
+    'Todas las luces interiores encendidas durante la sesión.',
+    'Limpiar vidrios, espejos y superficies brillosas.',
+    'Sacar imanes, notas y papeles de la heladera.',
+  ];
+  y = drawBulletList(doc, tipsFotos, y);
+  y += 4;
+
+  // Preparación para visitas
+  drawSubseccion(doc, 'Preparación para las visitas', y);
+  y += 6;
+  const tipsVisitas = [
+    'Ventilar la propiedad 15 a 20 minutos antes de cada visita.',
+    'Mantener el mismo orden y limpieza que se ven en las fotos.',
+    'Si es posible, no estar presente: el comprador se siente más cómodo recorriendo.',
+    'Visitas diurnas: todas las cortinas abiertas. Visitas nocturnas: todas las luces encendidas.',
+    'Temperatura agradable según la estación (calefacción o aire).',
+    'Aroma neutro o sutil: evitar olores fuertes a comida cerca del horario de visita.',
+    'Si hay mascotas, retirarlas o mantenerlas en una habitación cerrada.',
+    'Tener a mano: último pago de expensas, escritura, ITI o boletas de servicios.',
+  ];
+  y = drawBulletList(doc, tipsVisitas, y);
+  y += 4;
+
+  // Conclusión personalizada
+  if (y > PAGE.h - 50) {
+    doc.addPage();
+    drawHeader(doc, 'Recomendaciones para el propietario');
+    y = 38;
+  }
+  drawSubseccion(doc, 'Conclusión', y);
+  y += 6;
+  setText(doc, COLOR.text);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(10);
+  const conclusion = `Para ${ctx.inmueble.direccion}${ctx.inmueble.barrio ? ', ' + ctx.inmueble.barrio : ''}, recomendamos publicar a ${fmtUSD(ctx.precioSug)} (${fmtNum(ctx.usdM2Sug, 0)} USD/m²), con cierre objetivo de ${fmtUSD(ctx.cierre)} aplicando una brecha del ${Math.round(ctx.brecha * 100)}%. El precio sugerido se ubica en la zona de ${ctx.zonaSug} del set analizado.`;
+  const cl = doc.splitTextToSize(conclusion, PAGE.w - 2 * MARGIN);
+  doc.text(cl, MARGIN, y);
+}
+
+function drawSubseccion(doc: jsPDF, titulo: string, y: number) {
+  setText(doc, COLOR.terracota);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.text(titulo, MARGIN, y);
+}
+
+function drawBulletList(doc: jsPDF, items: string[], yStart: number): number {
+  let y = yStart;
+  setText(doc, COLOR.text);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(10);
+  for (const item of items) {
     setText(doc, COLOR.terracota);
     doc.text('•', MARGIN, y);
     setText(doc, COLOR.text);
-    const lines = doc.splitTextToSize(r, PAGE.w - 2 * MARGIN - 6);
+    const lines = doc.splitTextToSize(item, PAGE.w - 2 * MARGIN - 6);
     doc.text(lines, MARGIN + 5, y);
-    y += lines.length * 5 + 2;
+    y += lines.length * 4.5 + 1;
   }
-
-  y += 6;
-  setText(doc, COLOR.petroleo);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12);
-  doc.text('Conclusión', MARGIN, y);
-  y += 6;
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(10);
-  setText(doc, COLOR.text);
-  const conclusion = `Para ${ctx.inmueble.direccion}, ${ctx.inmueble.barrio}, recomendamos publicar a ${fmtUSD(ctx.precioSug)} (${fmtNum(ctx.usdM2Sug, 0)} USD/m²), con cierre objetivo de ${fmtUSD(ctx.cierre)}. Este precio se ubica en la zona de ${ctx.zonaSug} del set analizado.`;
-  const cl = doc.splitTextToSize(conclusion, PAGE.w - 2 * MARGIN);
-  doc.text(cl, MARGIN, y);
+  return y;
 }
 
 function applyFooters(doc: jsPDF, agente: Agente) {
@@ -511,7 +568,6 @@ export function exportarPDFCompleto(ctx: Ctx): void {
   drawPortada(doc, ctx);
   drawMetodologia(doc);
   drawComparables(doc, ctx);
-  drawAnalisis(doc, ctx);
   drawEscalaVisual(doc, ctx);
   drawRecomendaciones(doc, ctx);
   applyFooters(doc, ctx.agente);
