@@ -2,11 +2,13 @@
 import { Comparable, Property } from '../../types';
 import {
   computePerfil,
+  intervalosDe200,
   precioCierre,
   supHomogeneizada,
   TICK_SUGERIDO_DEFAULT,
   usdPorM2,
   zonaParaTick,
+  zonaParaUsdM2,
 } from '../calculations';
 
 let pass = 0;
@@ -34,7 +36,7 @@ function eq<T>(label: string, got: T, want: T) {
   }
 }
 
-console.log('\n=== Caso de prueba: Ramón Falcón 1650 ===\n');
+console.log('\n=== Caso de prueba: Ramón Falcón 1650 (modelo intervalos) ===\n');
 
 const inmueble: Property = {
   direccion: 'Cnel. Ramón L. Falcón 1650',
@@ -75,27 +77,44 @@ approx('Mediana del mercado', perfil.med, 2036, 0.005);
 approx('Mín USD/m²', perfil.min, 1800, 0.005);
 approx('Máx USD/m²', perfil.max, 2500, 0.005);
 
-console.log('\nEscala (6 ticks USD/m²):');
-eq('Escala', perfil.escala, [1500, 1700, 1900, 2100, 2300, 2500]);
+console.log('\nIntervalos de USD 200/m²:');
+const intervalos = intervalosDe200(perfil.usdM2PorComparable.map((x) => x.usdM2));
+eq('Cantidad de intervalos', intervalos.intervalos.length, 6);
+eq('Midpoints (escala)', perfil.escala, [1500, 1700, 1900, 2100, 2300, 2500]);
+eq('Counts por intervalo', perfil.intervalos.map((i) => i.count), [0, 0, 4, 3, 0, 1]);
+eq('Idx del menor intervalo con datos', intervalos.idxLowestConComps, 2);
 
-console.log('\nDistribución por rangos de 200 USD/m²:');
-const counts = perfil.distribucion.map((b) => b.count);
-eq('Buckets (4 / 3 / 0 / 1)', counts, [4, 3, 0, 1]);
+console.log('\nZonas (automático con nueva estrategia):');
+eq('Cortes auto', perfil.cortesAuto, { ventaPrueba: 2, pruebaNoventa: 3 });
+eq('Tick 0 (1500)', zonaParaTick(0, perfil.cortesAuto), 'venta');
+eq('Tick 1 (1700)', zonaParaTick(1, perfil.cortesAuto), 'venta');
+eq('Tick 2 (1900)', zonaParaTick(2, perfil.cortesAuto), 'prueba');
+eq('Tick 3 (2100)', zonaParaTick(3, perfil.cortesAuto), 'no venta');
+eq('Tick 4 (2300)', zonaParaTick(4, perfil.cortesAuto), 'no venta');
+eq('Tick 5 (2500)', zonaParaTick(5, perfil.cortesAuto), 'no venta');
 
-console.log('\nZonas (automático):');
-eq('Tick 0 (1500)', zonaParaTick(0), 'venta');
-eq('Tick 1 (1700)', zonaParaTick(1), 'venta');
-eq('Tick 2 (1900)', zonaParaTick(2), 'prueba');
-eq('Tick 3 (2100)', zonaParaTick(3), 'prueba');
-eq('Tick 4 (2300)', zonaParaTick(4), 'no venta');
-eq('Tick 5 (2500)', zonaParaTick(5), 'no venta');
+console.log('\nClasificación de comparables individuales por zona:');
+const zonasComp = comparables.map((c) => zonaParaUsdM2(usdPorM2(c), perfil.escala, perfil.cortesAuto));
+eq('#1 (1800)', zonasComp[0], 'prueba');
+eq('#2 (1865)', zonasComp[1], 'prueba');
+eq('#3 (1984)', zonasComp[2], 'prueba');
+eq('#4 (1989)', zonasComp[3], 'prueba');
+eq('#5 (2088)', zonasComp[4], 'no venta');
+eq('#6 (2125)', zonasComp[5], 'no venta');
+eq('#7 (2155)', zonasComp[6], 'no venta');
+eq('#8 (2500)', zonasComp[7], 'no venta');
 
-console.log('\nPrecio sugerido por defecto (tick 4 / idx 3):');
+console.log('\nPrecio sugerido por defecto (tick = menor intervalo con datos, idx 2):');
 const usdM2Sug = perfil.escala[TICK_SUGERIDO_DEFAULT];
 const precioSug = perfil.precioPorTick[TICK_SUGERIDO_DEFAULT];
-approx('USD/m² sugerido', usdM2Sug, 2100, 0.001);
-approx('Precio publicación sugerido', precioSug, 74700, 0.005);
-approx('Precio cierre (9% brecha)', precioCierre(precioSug, 0.09), 67977, 0.005);
+approx('USD/m² sugerido', usdM2Sug, 1900, 0.001);
+approx('Precio publicación sugerido', precioSug, 67583, 0.005);
+approx('Precio cierre (9% brecha)', precioCierre(precioSug, 0.09), 61500, 0.005);
+
+console.log('\nClampeo de cortes manuales fuera de rango:');
+const perfilManual = computePerfil(inmueble, comparables, { ventaPrueba: 99, pruebaNoventa: 99 });
+eq('ventaPrueba clampeado a N-1', perfilManual.cortesEfectivos.ventaPrueba, 5);
+eq('pruebaNoventa clampeado a N', perfilManual.cortesEfectivos.pruebaNoventa, 6);
 
 console.log(`\n=== Resultado: ${pass} pasaron, ${fail} fallaron ===\n`);
 if (fail > 0) process.exit(1);

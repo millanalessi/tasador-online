@@ -66,16 +66,18 @@ export function StepPricing() {
         <Metric label="Desvío estándar" value={`${fmtNum(perfil.std, 0)} USD/m²`} icon={<Sigma className="h-4 w-4" />} />
       </div>
 
-      {/* Distribución por rango */}
+      {/* Distribución por intervalo de USD 200/m² */}
       <div>
-        <h3 className="mb-2 text-base font-bold text-petroleo">Distribución por rango</h3>
+        <h3 className="mb-2 text-base font-bold text-petroleo">Distribución por intervalo (USD 200/m²)</h3>
         <div className="space-y-1.5">
-          {perfil.distribucion.map((b, i) => {
-            const maxCount = Math.max(...perfil.distribucion.map((x) => x.count), 1);
+          {perfil.intervalos.map((b, i) => {
+            const maxCount = Math.max(...perfil.intervalos.map((x) => x.count), 1);
             const widthPct = (b.count / maxCount) * 100;
             return (
               <div key={i} className="flex items-center gap-3">
-                <div className="w-32 shrink-0 text-xs font-medium text-petroleo/70">{b.label} USD/m²</div>
+                <div className="w-32 shrink-0 text-xs font-medium text-petroleo/70">
+                  {fmtNum(b.min, 0)}–{fmtNum(b.max, 0)} USD/m²
+                </div>
                 <div className="relative h-5 flex-1 rounded bg-arena">
                   <div
                     className="h-full rounded bg-terracota/70 transition-all"

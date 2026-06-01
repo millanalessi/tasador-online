@@ -140,10 +140,38 @@ function Row({
         <input type="number" className="field-input-sm w-12" value={c.toilette ?? ''} onChange={(e) => onChange({ toilette: parseFloat(e.target.value) || undefined })} />
       </Td>
       <Td>
-        <input type="checkbox" checked={c.cochera} onChange={(e) => onChange({ cochera: e.target.checked })} className="h-4 w-4 rounded border-petroleo/30 text-terracota focus:ring-terracota" />
+        <div className="flex items-center gap-1.5">
+          <input
+            type="checkbox"
+            checked={c.cochera}
+            onChange={(e) => onChange({ cochera: e.target.checked, valorCochera: e.target.checked ? c.valorCochera ?? 0 : 0 })}
+            className="h-4 w-4 rounded border-petroleo/30 text-terracota focus:ring-terracota"
+          />
+          {c.cochera && (
+            <input
+              type="number"
+              className="field-input-sm w-20"
+              placeholder="USD"
+              value={c.valorCochera ?? ''}
+              onChange={(e) => onChange({ valorCochera: parseFloat(e.target.value) || 0 })}
+              title="Valor de la cochera en USD — se descuenta del precio antes de calcular el USD/m²"
+            />
+          )}
+        </div>
       </Td>
       <Td>
-        <input type="number" min={1} max={10} className="field-input-sm w-12" value={c.estado || ''} onChange={(e) => onChange({ estado: Math.max(1, Math.min(10, parseFloat(e.target.value) || 0)) })} />
+        <select
+          className="field-input-sm w-14"
+          value={c.estado || ''}
+          onChange={(e) => onChange({ estado: parseInt(e.target.value, 10) || 0 })}
+        >
+          <option value="">—</option>
+          {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
+            <option key={n} value={n}>
+              {n}
+            </option>
+          ))}
+        </select>
       </Td>
       <Td>
         <select className="field-input-sm w-16" value={c.ubicacion ?? ''} onChange={(e) => onChange({ ubicacion: (e.target.value || undefined) as never })}>

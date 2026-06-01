@@ -352,16 +352,18 @@ function drawEscalaVisual(doc: jsPDF, ctx: Ctx) {
   doc.setFont('helvetica', 'normal');
   setText(doc, COLOR.muted);
   doc.text(
-    '6 puntos centrados en la mediana del mercado, agrupados en 3 zonas estratégicas.',
+    'Intervalos de USD 200/m² agrupados en 3 zonas estratégicas. La zona de prueba marca el intervalo más bajo con comparables activos.',
     MARGIN,
     y + 4,
   );
   y += 12;
 
+  const N = ctx.perfil.escala.length;
+  if (N === 0) return;
   const usableW = PAGE.w - 2 * MARGIN;
-  const cellW = usableW / 6;
+  const cellW = usableW / N;
   const barH = 14;
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < N; i++) {
     const z = zonaParaTick(i, ctx.perfil.cortesEfectivos);
     const fillC =
       z === 'venta' ? COLOR.ventaSoft : z === 'prueba' ? COLOR.pruebaSoft : COLOR.noventaSoft;
@@ -377,32 +379,29 @@ function drawEscalaVisual(doc: jsPDF, ctx: Ctx) {
     }
     setText(doc, COLOR.petroleo);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(11);
+    doc.setFontSize(N > 8 ? 9 : 11);
     doc.text(`${fmtNum(ctx.perfil.escala[i], 0)}`, MARGIN + i * cellW + cellW / 2, y + 9, { align: 'center' });
   }
 
   // Tick details
   y += barH + 4;
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < N; i++) {
     const x = MARGIN + i * cellW + cellW / 2;
     setText(doc, COLOR.muted);
     doc.setFontSize(7);
     doc.setFont('helvetica', 'bold');
     doc.text(`TICK ${i + 1}`, x, y, { align: 'center' });
     setText(doc, COLOR.petroleo);
-    doc.setFontSize(8);
+    doc.setFontSize(7);
     doc.text(fmtUSD(ctx.perfil.precioPorTick[i]), x, y + 4, { align: 'center' });
     setText(doc, COLOR.muted);
     doc.setFont('helvetica', 'normal');
     const d = ctx.perfil.desvioPorTick[i];
-    doc.text(
-      `${d > 0 ? '+' : ''}${(d * 100).toFixed(1)}%`,
-      x,
-      y + 8,
-      { align: 'center' },
-    );
+    doc.text(`${d > 0 ? '+' : ''}${(d * 100).toFixed(1)}%`, x, y + 8, { align: 'center' });
+    const count = ctx.perfil.intervalos[i]?.count ?? 0;
+    doc.text(`${count} ${count === 1 ? 'comp.' : 'comps.'}`, x, y + 12, { align: 'center' });
   }
-  y += 16;
+  y += 18;
 
   // Legend
   setText(doc, COLOR.petroleo);

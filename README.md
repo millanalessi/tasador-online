@@ -39,18 +39,19 @@ npm test         # corre el caso de prueba de Ramón Falcón 1650 contra la lib 
 
 ## Validación — caso Ramón Falcón 1650
 
-El test (`src/lib/__test__/calculations.test.ts`, también replicado en `validate.ps1` para poder correrlo sin Node) valida que con el caso de prueba documentado:
+El test (`src/lib/__test__/calculations.test.ts`) valida que con el caso de prueba documentado:
 
 | Métrica | Esperado | Calculado |
 | --- | --- | --- |
 | Sup.Hom inmueble | 35.57 m² | 35.58 m² |
 | Mediana del mercado | ~USD 2.036/m² | USD 2.038/m² |
-| Escala (6 ticks USD/m²) | 1500 / 1700 / 1900 / 2100 / 2300 / 2500 | idem ✓ |
-| Distribución (4 buckets) | 4 / 3 / 0 / 1 | idem ✓ |
-| Precio sugerido (USD/m² 2.100 × 35.57) | ~USD 74.700 | USD 74.718 |
-| Precio cierre (brecha 9%) | ~USD 67.977 | USD 67.993 |
+| Escala (midpoints, 6 intervalos) | 1500 / 1700 / 1900 / 2100 / 2300 / 2500 | idem ✓ |
+| Distribución (counts por intervalo) | 0 / 0 / 4 / 3 / 0 / 1 | idem ✓ |
+| Cortes auto | venta=idx 0-1, prueba=idx 2, no venta=idx 3-5 | idem ✓ |
+| Precio sugerido (USD/m² 1.900 × 35.57) | ~USD 67.583 | USD 67.583 |
+| Precio cierre (brecha 9%) | ~USD 61.500 | USD 61.501 |
 
-Todas las desviaciones están dentro del **±1%** que pide el spec. Los 25 checks pasan.
+Los **44 checks pasan**. Todas las desviaciones dentro del ±1%.
 
 ---
 
@@ -70,31 +71,38 @@ Alternativa Netlify: agregar un `netlify.toml` con `[build] command="npm run bui
 
 ## Decisiones tomadas
 
-### 1. Variante simétrica de la escala (en lugar de la fórmula literal del spec)
+### 1. Estrategia de zonificación: "anclada en el intervalo más bajo con datos"
 
-El spec dice que la escala se calcula con `[m−600, m−400, m−200, m, m+200, m+400]` y se redondea al múltiplo de 100 más cercano. Con m≈2.038 esa fórmula produce `[1400, 1600, 1800, 2000, 2200, 2400]`, que **no coincide** con la escala esperada del caso de prueba (`[1500, 1700, 1900, 2100, 2300, 2500]`).
+Reemplazó la lógica original del spec (escala centrada en mediana con zonas simétricas 2/2/2). El modelo actual:
 
-La única interpretación con redondeo normal que reproduce el caso de prueba es la **variante simétrica** `[m−500, m−300, m−100, m+100, m+300, m+500]`: la mediana queda exactamente entre los ticks 3 y 4. Esta variante también es consistente con que el "precio sugerido = punto medio zona prueba" sea el tick 4 (`m+100` = 2.100 en el caso) y no el tick 3 (`m−100` = 1.900) — lo cual es el comportamiento que valida el spec ("USD/m² 2.100 × 35.57 m² ≈ USD 74.700").
+1. Se calculan **intervalos de USD 200/m²** anclados a múltiplos de 200 (ej.: `[1800, 2000)`, `[2000, 2200)`, …).
+2. La **escala** es la secuencia de **midpoints** de los intervalos relevantes.
+3. **Zona de prueba** = el intervalo **más bajo que tiene comparables** (1 solo tick por default — es el precio sugerido).
+4. **Zona de venta** = los **2 intervalos a la izquierda** del de prueba (siempre 2 ticks, aunque estén vacíos — sirven como pre-pad para underselling).
+5. **Zona de no venta** = todos los intervalos a la derecha (incluye los vacíos que estén entre el de prueba y el más alto con comparables).
 
-**Implementación:** `src/lib/calculations.ts` → `escalaPrecios()`. Si querés revertir a la fórmula literal, cambiá `offsets = [-500, -300, -100, 100, 300, 500]` por `[-600, -400, -200, 0, 200, 400]`.
+Estratégicamente: te posiciona compitiendo con los comparables más baratos del set, no en la mitad del mercado. Pensado para vender rápido.
 
-### 2. Precio sugerido por defecto = tick 4 (idx 3), no tick 3
+**Cortes manuales:** las 2 handles arrastrables siguen funcionando para mover los cortes a gusto. Click en cualquier tick lo fija como precio sugerido.
 
-El spec dice "punto medio zona prueba" como default. Con la variante simétrica, la zona de prueba abarca ticks 3 y 4 (idx 2 y 3). Ambos serían un "punto medio" razonable, pero el caso de prueba especifica que el sugerido es USD/m² 2.100 = tick 4 = idx 3. Implementé `TICK_SUGERIDO_DEFAULT = 3`.
+**Implementación:** `src/lib/calculations.ts` → `intervalosDe200()` + `computePerfil()`. Los cortes auto son siempre `{ventaPrueba: 2, pruebaNoventa: 3}` por construcción (pre-pad de 2 + 1 tick de prueba).
 
-### 3. Clasificación de zona por comparable
+### 2. Clasificación de zona por comparable
 
-Para clasificar el USD/m² de un comparable individual (usado en el análisis cualitativo del PDF completo), uso `u < escala[ventaPrueba]` para venta y `u < escala[pruebaNoventa]` para prueba. El criterio "debajo del corte" reproduce el ejemplo del spec ("Comparable USD/m² 1.800 → zona de venta", con corte en escala[2]=1.900). Implementado como `zonaParaUsdM2()`.
+Para clasificar el USD/m² de un comparable individual (usado en el análisis cualitativo del PDF completo), se busca el intervalo de 200 USD/m² que contiene a `u` y se devuelve la zona de ese tick. Implementado en `zonaParaUsdM2()`.
 
-### 4. Distribución por rangos de 200 USD/m²
+### 3. Clampeo defensivo de cortes manuales
 
-Anchada en `floor(min/200)*200`. El primer bucket es "≤ start+200" (absorbe outliers bajos) y el último es "≥ start+601" (absorbe outliers altos). Esto reproduce los 4/3/0/1 del caso de prueba.
+Si los cortes manuales quedan fuera del rango de la escala vigente (porque cambió el set de comparables), se clampean automáticamente al rango válido — no se descartan. Esto evita que el usuario pierda su ajuste manual cuando agrega o elimina comparables.
 
-### 5. Variantes de UI sobre el spec
+### 4. Variantes de UI sobre el spec
 
 - Caso ejemplo precargable con un botón (acelera demos y testing).
 - Botón "Volver a sugerencia automática" cuando el usuario movió manualmente los cortes de zona.
-- Los handles de zona se pueden arrastrar con mouse o touch (pointer events). Click en cualquier tick lo fija como precio sugerido.
+- Los handles de zona se pueden arrastrar con mouse o touch (pointer events).
+- Click en cualquier tick lo fija como precio sugerido.
+- Cada tick muestra cuántos comparables caen en su intervalo (subtítulo "N comps.").
+- La tabla de comparables permite ingresar el **valor de cochera en USD** por comparable; ese valor se descuenta del precio antes de calcular el USD/m² (`(precio − valorCochera) / supHom`).
 
 ---
 
@@ -108,7 +116,7 @@ src/
 ├── types.ts                        Property, Comparable, TipoSemi, FACTOR_SEMI
 ├── store.ts                        Zustand store + acción "cargarCasoEjemplo"
 ├── lib/
-│   ├── calculations.ts             núcleo: supHom, USD/m², mediana, escala, zonas, distribución
+│   ├── calculations.ts             núcleo: supHom, USD/m², mediana, intervalos, escala, zonas
 │   ├── format.ts                   formatters (USD, m², %, etc.)
 │   ├── pdf.ts                      PDF ejecutivo (1-2 pág) y completo (5-8 pág)
 │   ├── excel.ts                    Excel de 2 hojas

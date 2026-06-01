@@ -37,24 +37,64 @@ export function desviacionEstandar(values: number[]): number {
   return Math.sqrt(variance);
 }
 
-const round100 = (v: number) => Math.round(v / 100) * 100;
+const INTERVALO_USD_M2 = 200;
+const VENTA_PRE_PAD = 2; // intervalos vacíos (artificiales) a la izquierda del menor con comparables
+
+export type Intervalo = {
+  min: number; // límite inferior inclusive
+  max: number; // límite superior exclusivo
+  mid: number; // valor medio (USD/m² del tick)
+  count: number; // cantidad de comparables que caen en este intervalo
+};
 
 /**
- * Escala simétrica de 6 puntos centrada entre los ticks 3 y 4.
- * Ver README → "Decisiones tomadas" para por qué se eligió esta variante
- * sobre la fórmula literal del spec.
+ * Agrupa USD/m² en intervalos de USD 200/m² anclados a múltiplos de 200.
+ * Genera 2 intervalos vacíos a la izquierda del menor con comparables (pre-pad
+ * para que la zona de venta siempre tenga 2 ticks) y continúa hasta el mayor
+ * intervalo con comparables. Devuelve el índice del primer intervalo con
+ * count > 0 (= 2 cuando hay datos válidos, gracias al pre-pad).
  */
-export function escalaPrecios(med: number): number[] {
-  if (med <= 0) return [0, 0, 0, 0, 0, 0];
-  const offsets = [-500, -300, -100, 100, 300, 500];
-  return offsets.map((o) => round100(med + o));
+export function intervalosDe200(values: number[]): {
+  intervalos: Intervalo[];
+  idxLowestConComps: number;
+} {
+  const vals = values.filter((v) => Number.isFinite(v) && v > 0);
+  if (vals.length === 0) return { intervalos: [], idxLowestConComps: -1 };
+
+  const min = Math.min(...vals);
+  const max = Math.max(...vals);
+  const lowestStart = Math.floor(min / INTERVALO_USD_M2) * INTERVALO_USD_M2;
+  const highestStart = Math.floor(max / INTERVALO_USD_M2) * INTERVALO_USD_M2;
+  const escalaStart = lowestStart - VENTA_PRE_PAD * INTERVALO_USD_M2;
+
+  const intervalos: Intervalo[] = [];
+  for (let s = escalaStart; s <= highestStart; s += INTERVALO_USD_M2) {
+    const count = vals.filter((v) => v >= s && v < s + INTERVALO_USD_M2).length;
+    intervalos.push({
+      min: s,
+      max: s + INTERVALO_USD_M2,
+      mid: s + INTERVALO_USD_M2 / 2,
+      count,
+    });
+  }
+  const idxLowestConComps = intervalos.findIndex((i) => i.count > 0);
+  return { intervalos, idxLowestConComps };
 }
 
 /**
- * Cortes automáticos: ticks 0-1 venta, 2-3 prueba, 4-5 no venta.
- * Devuelve los índices de los ticks donde EMPIEZA cada zona superior.
+ * Cortes automáticos con la estrategia "anclada al menor intervalo con datos":
+ * - Zona de venta = los 2 primeros ticks (pre-pad artificial, siempre vacíos)
+ * - Zona de prueba = 1 solo tick (= el menor intervalo con comparables)
+ * - Zona de no venta = todo el resto a la derecha
+ *
+ * Como el pre-pad es siempre 2, el primer tick con datos cae en idx 2 y la
+ * prueba ocupa idx 2..3 (excluyendo 3). El usuario puede mover los handles para
+ * agrandar o achicar cualquier zona manualmente.
  */
-export const CORTES_AUTO = { ventaPrueba: 2, pruebaNoventa: 4 } as const;
+export const CORTES_AUTO = { ventaPrueba: 2, pruebaNoventa: 3 } as const;
+
+/** Tick sugerido por default = primer tick de la zona de prueba (idx 2). */
+export const TICK_SUGERIDO_DEFAULT = 2;
 
 export function zonaParaTick(
   tickIdx: number,
@@ -66,60 +106,29 @@ export function zonaParaTick(
 }
 
 /**
- * Clasifica un USD/m² concreto (no un tick) según los cortes de zona.
- * Regla: zona de venta cuando u < escala[ventaPrueba] (debajo del corte),
- * prueba cuando u < escala[pruebaNoventa], no venta en otro caso.
+ * Clasifica un USD/m² concreto (no un tick) según los intervalos de 200 USD/m²
+ * y los cortes de zona. Devuelve la zona del intervalo (tick) que contiene a u.
  */
 export function zonaParaUsdM2(
   u: number,
   escala: number[],
   cortes: { ventaPrueba: number; pruebaNoventa: number } = CORTES_AUTO,
 ): ZonaTipo {
-  const ventaCorte = escala[cortes.ventaPrueba] ?? Infinity;
-  const noventaCorte = escala[cortes.pruebaNoventa] ?? Infinity;
-  if (u < ventaCorte) return 'venta';
-  if (u < noventaCorte) return 'prueba';
+  if (escala.length === 0) return 'prueba';
+  // El intervalo [mid - 100, mid + 100) contiene a u si está dentro.
+  for (let i = 0; i < escala.length; i++) {
+    if (u >= escala[i] - INTERVALO_USD_M2 / 2 && u < escala[i] + INTERVALO_USD_M2 / 2) {
+      return zonaParaTick(i, cortes);
+    }
+  }
+  // u fuera del rango de la escala: si está por debajo del primer tick = venta,
+  // si está por arriba del último = no venta.
+  if (u < escala[0] - INTERVALO_USD_M2 / 2) return 'venta';
   return 'no venta';
 }
 
 export function precioCierre(precio: number, brecha: number): number {
   return precio * (1 - brecha);
-}
-
-export type DistribucionBucket = { rangoMin: number; rangoMax: number; count: number; label: string };
-
-/**
- * 4 buckets de 200 USD/m² anclados a floor(min/200)*200.
- * El último bucket absorbe cualquier valor ≥ start+600.
- */
-export function distribucionRangos(values: number[]): DistribucionBucket[] {
-  const vals = values.filter((v) => Number.isFinite(v) && v > 0);
-  if (vals.length === 0) {
-    return [0, 1, 2, 3].map(() => ({
-      rangoMin: 0,
-      rangoMax: 0,
-      count: 0,
-      label: '—',
-    }));
-  }
-  const min = Math.min(...vals);
-  const start = Math.floor(min / 200) * 200;
-  const buckets: DistribucionBucket[] = [];
-  for (let i = 0; i < 4; i++) {
-    const rangoMin = start + i * 200;
-    const rangoMax = rangoMin + 200;
-    const isLast = i === 3;
-    const count = vals.filter((v) =>
-      isLast ? v > start + 600 : v > rangoMin - (i === 0 ? 1 : 0) && v <= rangoMax,
-    ).length;
-    buckets.push({
-      rangoMin,
-      rangoMax,
-      count,
-      label: isLast ? `≥ ${rangoMin + 1}` : i === 0 ? `≤ ${rangoMax}` : `${rangoMin + 1}–${rangoMax}`,
-    });
-  }
-  return buckets;
 }
 
 export type PerfilPrecios = {
@@ -129,10 +138,11 @@ export type PerfilPrecios = {
   min: number;
   max: number;
   std: number;
-  escala: number[]; // 6 USD/m² ticks
-  precioPorTick: number[]; // total USD por tick (en función del inmueble a tasar)
-  desvioPorTick: number[]; // % desvío respecto al precio en mediana
-  distribucion: DistribucionBucket[];
+  intervalos: Intervalo[];
+  escala: number[]; // midpoints de los intervalos (variable length)
+  precioPorTick: number[];
+  desvioPorTick: number[];
+  cortesAuto: { ventaPrueba: number; pruebaNoventa: number };
   cortesEfectivos: { ventaPrueba: number; pruebaNoventa: number };
   precioMedianaInmueble: number;
 };
@@ -155,15 +165,27 @@ export function computePerfil(
   const max = usdM2Values.length ? Math.max(...usdM2Values) : 0;
   const std = desviacionEstandar(usdM2Values);
 
-  const escala = escalaPrecios(med);
+  const { intervalos } = intervalosDe200(usdM2Values);
+  const escala = intervalos.map((i) => i.mid);
   const supHomInmueble = supHomogeneizada(inmueble);
   const precioPorTick = escala.map((u) => u * supHomInmueble);
   const precioMedianaInmueble = med * supHomInmueble;
   const desvioPorTick = precioPorTick.map((p) =>
     precioMedianaInmueble > 0 ? (p - precioMedianaInmueble) / precioMedianaInmueble : 0,
   );
-  const distribucion = distribucionRangos(usdM2Values);
-  const cortesEfectivos = cortesManual ?? CORTES_AUTO;
+
+  // Cortes auto fijos por construcción (pre-pad de 2 + 1 tick de prueba).
+  const cortesAuto = escala.length > 0 ? { ...CORTES_AUTO } : { ventaPrueba: 0, pruebaNoventa: 0 };
+
+  // Cortes efectivos: si hay manual, clampear contra la escala vigente.
+  const cortesEfectivos = (() => {
+    if (!cortesManual) return cortesAuto;
+    const N = escala.length;
+    if (N === 0) return cortesAuto;
+    const vp = Math.min(Math.max(1, cortesManual.ventaPrueba), N - 1);
+    const pn = Math.min(Math.max(vp, cortesManual.pruebaNoventa), N);
+    return { ventaPrueba: vp, pruebaNoventa: pn };
+  })();
 
   return {
     comparablesValidos: validos,
@@ -172,17 +194,12 @@ export function computePerfil(
     min,
     max,
     std,
+    intervalos,
     escala,
     precioPorTick,
     desvioPorTick,
-    distribucion,
+    cortesAuto,
     cortesEfectivos,
     precioMedianaInmueble,
   };
 }
-
-/**
- * Tick por defecto = índice 3 (tick 4, m+100), que cae en la zona de prueba
- * y reproduce el caso de prueba "Precio sugerido = USD/m² 2.100".
- */
-export const TICK_SUGERIDO_DEFAULT = 3;

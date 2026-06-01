@@ -118,14 +118,18 @@ export function StepProperty() {
         </Field>
 
         <Field label="Estado / calidad (1–10) *">
-          <input
-            type="number"
-            min={1}
-            max={10}
+          <select
             className="field-input"
             value={inmueble.estado || ''}
-            onChange={(e) => setInmueble({ estado: Math.max(1, Math.min(10, parseFloat(e.target.value) || 0)) })}
-          />
+            onChange={(e) => setInmueble({ estado: parseInt(e.target.value, 10) || 0 })}
+          >
+            <option value="">—</option>
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
         </Field>
         <Field label="Ubicación en planta">
           <select

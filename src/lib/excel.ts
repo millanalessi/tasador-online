@@ -94,11 +94,11 @@ export function exportarExcel(
   aoa2.push(['Desvío estándar', Number(perfil.std.toFixed(2))]);
   aoa2.push(['Cantidad de comparables', perfil.comparablesValidos.length]);
   aoa2.push([]);
-  aoa2.push(['Distribución por rangos de 200 USD/m²']);
-  aoa2.push(['Rango', 'Cantidad']);
-  for (const b of perfil.distribucion) aoa2.push([b.label, b.count]);
+  aoa2.push(['Distribución por intervalos de USD 200/m²']);
+  aoa2.push(['Intervalo', 'Cantidad']);
+  for (const b of perfil.intervalos) aoa2.push([`${b.min}–${b.max} USD/m²`, b.count]);
   aoa2.push([]);
-  aoa2.push(['Escala de precios — 6 ticks']);
+  aoa2.push([`Escala de precios — ${perfil.escala.length} ticks`]);
   aoa2.push(['Tick', 'USD/m²', 'Precio total USD', '% desvío', 'Zona', 'Sugerido']);
   perfil.escala.forEach((u, i) => {
     aoa2.push([
